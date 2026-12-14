@@ -1680,22 +1680,25 @@
       padding: 11mm 10mm 2mm 10mm !important;
     }
     .a4-page.ot-page {
-      padding: 11mm 10mm 8mm 10mm !important;
+      padding: 7mm 10mm 5mm 10mm !important;
     }
     .a4-page.ot-page table.ot-cb td { border: none !important; }
     .a4-page.ot-page .ot-opt:hover { background: transparent !important; }
-    /* 活動備註：列印時鎖定格高，靠自動縮字塞入，絕不撐高行高 */
-    .a4-page.ot-page .editable-area.ot-advice {
-      height: 39.2mm !important;
-      min-height: 0 !important;
-      max-height: 39.2mm !important;
-      overflow: hidden !important;
+    .a4-page.ot-page table.ot-table > tbody > tr.ot-row {
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
     }
+    .a4-page.ot-page table.ot-table > tbody > tr.ot-row > td {
+      height: 40.5mm !important;
+    }
+    /* 活動備註：列印時一律鎖定固定格高並移除右側輸入鈕留白，靠自動縮字塞入，絕不撐高表格而分頁 */
+    .a4-page.ot-page .editable-area.ot-advice,
     .a4-page.ot-page .ot-advice-cell.adv-tall .editable-area.ot-advice {
-      height: auto !important;
-      min-height: 30mm !important;
-      max-height: none !important;
-      overflow: visible !important;
+      height: 38.8mm !important;
+      min-height: 0 !important;
+      max-height: 38.8mm !important;
+      padding-right: 0 !important;
+      overflow: hidden !important;
     }
     .a4-page.ot-page table.ot-head td { border: none !important; }
     /* 月報矩陣格內不要被全域 .editable-area 最小高度撐高 */
@@ -1972,6 +1975,28 @@
       width: 100% !important;
     }
     body.print-safe .a4-page.d2-page {
+      zoom: var(--print-safe-zoom, 0.94) !important;
+    }
+
+    /* OT-010 每月治療記錄表 A4 直向：精準貼邊單頁固定表格列印（絕不跨頁） */
+    .a4-page.ot-page {
+      width: 210mm !important;
+      min-width: 210mm !important;
+      max-width: 210mm !important;
+      height: 296mm !important;
+      min-height: 296mm !important;
+      max-height: 296mm !important;
+      padding: 7mm 10mm 5mm 10mm !important;
+      margin: 0 auto !important;
+      overflow: hidden !important;
+      box-sizing: border-box !important;
+      page-break-inside: avoid !important;
+      break-inside: avoid !important;
+      page-break-after: always !important;
+      break-after: page !important;
+      zoom: var(--ot-print-zoom, 1) !important;
+    }
+    body.print-safe .a4-page.ot-page {
       zoom: var(--print-safe-zoom, 0.94) !important;
     }
 
@@ -3373,7 +3398,7 @@
     </div>
     <div class="settings-body">
       <label for="cloudUrlInput">Apps Script Web App 網址（結尾須為 /exec）</label>
-      <input type="url" id="cloudUrlInput" value="https://script.google.com/macros/s/AKfycbwwF4S9ZvqqVe-RJW1LEZobPycMs-ciF8N5GK-BQSUfU6TT1GBMZ-ny2hZFcdUGCpneAg/exec" placeholder="https://script.google.com/macros/s/AKfycb.../exec" autocomplete="off">
+      <input type="url" id="cloudUrlInput" value="https://script.google.com/macros/s/AKfycbyG_ZQ7mgWyBFDieYRv8LJBSIqRATj2srH0YYi9vFuWLxJZKwonmmlZwy6z1PnNAGmXGQ/exec" placeholder="https://script.google.com/macros/s/AKfycb.../exec" autocomplete="off">
       <div class="settings-note">已內建本專案預設 Web App 網址；如需更換，可在 Apps Script「部署 → 管理部署」複製新網址。</div>
 
       <label for="geminiModelInput">Gemini AI 模型名稱（選填，預設 gemini-2.5-flash）</label>
@@ -6424,16 +6449,24 @@
     otAdvFit(div);
   }
 
-  /* 自動縮字：只在固定格高內縮小字級，版面（A4 直向、每頁 5 行）完全不變 */
-  function otAdvFit(div) {
+  /* 自動縮字：在固定格高內自動縮小字級與行距，確保內容完整顯示且版面（A4 直向、每頁 5 行）絕不撐高分頁 */
+  function otAdvFit(div, forcePrintFit) {
     if (!div) return;
     var cell = div.closest ? div.closest('td') : null;
     div.style.fontSize = '';
-    if (cell && cell.classList.contains('adv-tall')) {
+    div.style.lineHeight = '';
+    if (cell && cell.classList.contains('adv-tall') && !forcePrintFit) {
       cell.classList.remove('adv-overflow');
       return;
     }
-    fitTextToFixedBox(div, 10, 6.5);
+    var prevPadRight = div.style.paddingRight;
+    if (forcePrintFit) {
+      div.style.paddingRight = '0';
+    }
+    fitTextToFixedBox(div, 10, 4.5, 0.25);
+    if (forcePrintFit) {
+      div.style.paddingRight = prevPadRight;
+    }
     if (cell) {
       var over = div.scrollHeight > div.clientHeight + 1;
       cell.classList.toggle('adv-overflow', over);
@@ -6459,14 +6492,20 @@
     if (t && t.tagName === 'TEXTAREA') e.stopPropagation();
   }, true);
 
-  function fitTextToFixedBox(el, maxPt, minPt) {
+  function fitTextToFixedBox(el, maxPt, minPt, stepPt) {
     if (!el) return;
     var max = maxPt, min = minPt;
+    var step = stepPt || 0.5;
+    var guard = Math.max(FIT_GUARD, Math.ceil((maxPt - minPt) / step) + 5);
     el.style.fontSize = max + 'pt';
+    el.style.lineHeight = '';
     var n = 0;
-    while (el.scrollHeight > el.clientHeight + 1 && max > min && n < FIT_GUARD) {
-      max = Math.max(min, Math.round((max - 0.5) * 10) / 10);
+    while (el.scrollHeight > el.clientHeight + 1 && max > min && n < guard) {
+      max = Math.max(min, Math.round((max - step) * 100) / 100);
       el.style.fontSize = max + 'pt';
+      if (max <= 5.5) el.style.lineHeight = '1.12';
+      else if (max <= 7) el.style.lineHeight = '1.2';
+      else if (max <= 8.5) el.style.lineHeight = '1.35';
       n++;
     }
     el.dataset.fitSize = max;
@@ -6536,12 +6575,12 @@
     });
   }
 
-  function refitAllText() {
+  function refitAllText(forPrint) {
     fitDailyBodyRows();
     fitMonthlyAdviceCells();
     fitReportContentBoxes();
     document.querySelectorAll('#sec-ot010 .editable-area.ot-advice').forEach(function (el) {
-      otAdvFit(el);
+      otAdvFit(el, !!forPrint);
     });
   }
 
@@ -6721,6 +6760,7 @@
     document.getElementById('sec-' + tabId).classList.add('active');
 
     fitAllPagesToScreen();
+    try { refitAllText(); } catch (e) {}
     // 紙張方向要跟隨目前分頁（月報橫向、其餘直向），確保任何時候按列印都用對的紙張
     try { applyDynamicPageSize(); } catch (e) { /* 版面未就緒不影響切頁 */ }
   }
@@ -7121,6 +7161,7 @@
       p.style.removeProperty('--print-safe-zoom');
       p.style.removeProperty('--mp-print-zoom');
       p.style.removeProperty('--d2-print-zoom');
+      p.style.removeProperty('--ot-print-zoom');
       const inner = p.querySelector('.page-inner');
       if (inner) {
         inner.style.transform = 'none';
@@ -7238,7 +7279,7 @@
 
   function preparePrintLayout(mode) {
     try { ensureMonthlyLogos(); } catch (e) { /* 補會徽失敗不影響列印 */ }
-    try { refitAllText(); } catch (e) { /* 縮字失敗不影響列印 */ }
+    try { refitAllText(true); } catch (e) { /* 縮字失敗不影響列印 */ }
     const safeMode = shouldUseSafePrintArea();
     document.body.classList.toggle('print-safe', safeMode);
     document.body.classList.toggle('print-safe-mp', safeMode);
@@ -7381,9 +7422,10 @@
     activeSection.querySelectorAll('.a4-page').forEach(page => {
       const landscape = page.classList.contains('mp-page');
       const isDaily = page.classList.contains('d2-page');
+      const isOt010 = page.classList.contains('ot-page');
       if (landscape) {
         page.style.setProperty('--print-safe-zoom', '0.945');
-      } else if (isDaily) {
+      } else if (isDaily || isOt010) {
         page.style.setProperty('--print-safe-zoom', '0.94');
       } else {
         page.style.setProperty('--print-safe-zoom', '0.96');
@@ -7409,6 +7451,7 @@
     const saved = localStorage.getItem('mso_print_mode') || 'auto';
     changePrintModeClassOnly(saved);
     fitAllPagesToScreen();
+    try { refitAllText(false); } catch (e) {}
   });
 
   // ================= 病歷儲存與載入 (支援跨學年同姓名個案獨立儲存 + 精準結構序列化) =================
