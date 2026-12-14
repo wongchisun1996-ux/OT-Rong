@@ -6262,6 +6262,64 @@
     ta.scrollTop = ta.scrollHeight;
   }
 
+  function otAdvEscAttr(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function otAdvGetHomeL1() {
+    if (typeof SOAP_DB !== 'object' || !SOAP_DB) return '家居訓練與建議';
+    var keys = Object.keys(SOAP_DB);
+    for (var i = 0; i < keys.length; i++) {
+      if (/家居|居家/.test(keys[i])) return keys[i];
+    }
+    return '家居訓練與建議';
+  }
+
+  function otAdvBuildTipOptionsHtml() {
+    var html = '<option value="">— 揀一句常用建議（含 OTSun 居家訓練）—</option>';
+    html += '<optgroup label="📌 常用建議（快速預設）">' +
+      OT_ADV_TIPS.map(function (t) {
+        return '<option value="' + otAdvEscAttr(t) + '">' + otAdvEscAttr(t) + '</option>';
+      }).join('') +
+      '</optgroup>';
+
+    if (typeof getFlatSoapItems === 'function') {
+      try {
+        var flat = getFlatSoapItems();
+        var homeItems = flat.filter(function (it) {
+          return /家居|居家/.test(it.l1 || '') || /家居|居家/.test(it.l2 || '');
+        });
+        if (homeItems.length) {
+          var groups = new Map();
+          homeItems.forEach(function (it) {
+            var grp = [it.l2, it.l3].filter(function (x) { return x && x !== '（其他／未分類）'; }).join(' › ') || it.l1;
+            if (!groups.has(grp)) groups.set(grp, []);
+            groups.get(grp).push(it.txt);
+          });
+          groups.forEach(function (arr, grp) {
+            html += '<optgroup label="🏠 OTSun｜' + otAdvEscAttr(grp) + '">';
+            arr.forEach(function (txt) {
+              html += '<option value="' + otAdvEscAttr(txt) + '">' + otAdvEscAttr(txt) + '</option>';
+            });
+            html += '</optgroup>';
+          });
+        }
+      } catch (e) {}
+    }
+    return html;
+  }
+
+  function otAdvRefreshTipSelects() {
+    var body = document.getElementById('otAdvBody');
+    if (!body) return;
+    var optsHtml = otAdvBuildTipOptionsHtml();
+    body.querySelectorAll('.q-select-tip').forEach(function (sel) {
+      var prev = sel.value;
+      sel.innerHTML = optsHtml;
+      if (prev) sel.value = prev;
+    });
+  }
+
   function otAdvEnsureDom() {
     if (otAdvMask) return otAdvMask;
     var m = document.createElement('div');
@@ -6317,6 +6375,12 @@
           sel.value = '';
           otAdvEstimate();
         }
+      } else if (act === 'otsuntip') {
+        var ob = b.closest('.ot-adv-block');
+        var ta = ob ? ob.querySelector('.ot-adv-tip') : null;
+        if (ta && typeof openSoapBrowserModalForTextarea === 'function') {
+          openSoapBrowserModalForTextarea(ta, otAdvGetHomeL1());
+        }
       } else if (act === 'del') {
         var blk = b.closest('.ot-adv-block');
         if (blk) blk.parentNode.removeChild(blk);
@@ -6363,10 +6427,9 @@
         '<textarea class="ot-adv-tip" rows="2" placeholder="例：可多練習仿砌積木或是跟隨平板仿摺手工紙。"></textarea></label>' +
       '<div class="ot-adv-quick">' +
         '<span class="q-lead">常用建議：</span>' +
-        '<select class="q-select-tip"><option value="">— 揀一句常用建議 —</option>' +
-          OT_ADV_TIPS.map(function (t) { return '<option value="' + t.replace(/"/g, '&quot;') + '">' + t + '</option>'; }).join('') +
-        '</select>' +
+        '<select class="q-select-tip">' + otAdvBuildTipOptionsHtml() + '</select>' +
         '<button type="button" class="q-add" data-act="addtip">＋ 加入建議</button>' +
+        '<button type="button" class="q-add" data-act="otsuntip" title="從 OTSun 資料庫搜尋並多選居家訓練與建議">📚 OTSun 居家庫</button>' +
       '</div>';
     d.querySelector('.ot-adv-name').value = data.name || '';
     d.querySelector('.ot-adv-perf').value = (data.perf || []).join('\n');
@@ -6427,6 +6490,9 @@
     var tallBox = document.getElementById('otAdvTall');
     if (tallBox) tallBox.checked = cell.classList.contains('adv-tall');
     otAdvMask.classList.add('open');
+    if (typeof OTSUN_META === 'object' && OTSUN_META.source !== 'cloud' && typeof syncOtsunFromCloud === 'function') {
+      syncOtsunFromCloud(false);
+    }
     var first = otAdvMask.querySelector('.ot-adv-block input');
     if (first && window.innerWidth > 560) setTimeout(function () { try { first.focus(); } catch (e) {} }, 60);
   }
@@ -8093,6 +8159,7 @@
           OTSUN_META = { source: 'cloud', total: result.count, updatedAt: nowStr };
           persistOtsunCache(result.tree, result.count, nowStr);
           setOtsunStatus('✅ 已同步雲端 OTSun 資料庫（共 ' + result.count + ' 筆目標/建議）');
+          if (typeof otAdvRefreshTipSelects === 'function') otAdvRefreshTipSelects();
           if (activeSoapModalCtx) {
             const keepL1 = document.getElementById('soapModalL1') ? document.getElementById('soapModalL1').value : '';
             populateSoapModalL1(keepL1);
@@ -8122,6 +8189,7 @@
     const mask = document.createElement("div");
     mask.id = "soapBrowserModalMask";
     mask.className = "modal-mask no-print";
+    mask.style.zIndex = "10020";
     mask.innerHTML = `
       <div class="modal-panel" style="width:min(900px,96vw);height:min(86vh,800px);">
         <div class="modal-head">
@@ -8170,6 +8238,23 @@
     });
     if (prev && SOAP_DB[prev]) l1Sel.value = prev;
     onSoapModalL1Change();
+  }
+
+  function openSoapBrowserModalForTextarea(textareaEl, preferredL1) {
+    if (!textareaEl) return;
+    ensureSoapBrowserModal();
+    activeSoapModalCtx = { area: textareaEl, targetType: "ot010_tip", selectedSet: new Set() };
+    const titleEl = document.getElementById("soapBrowserTitle");
+    if (titleEl) titleEl.textContent = "🏠 挑選居家訓練與建議（OTSun 資料庫）";
+    const kwInp = document.getElementById("soapModalKeyword");
+    if (kwInp) kwInp.value = "";
+    if (OTSUN_META.total > 0) {
+      setOtsunStatus('📦 目前載入 OTSun 資料庫（共 ' + OTSUN_META.total + ' 筆｜' + otsunSourceLabel() + ' ' + (OTSUN_META.updatedAt || '未同步') + '）');
+    }
+    populateSoapModalL1(preferredL1 || "家居訓練與建議");
+    document.getElementById("soapBrowserModalMask").classList.add("open");
+    document.body.classList.add("modal-open");
+    syncOtsunFromCloud(false);
   }
 
   function openSoapBrowserModal(btnEl, targetType, preferredL1) {
@@ -8428,6 +8513,14 @@
       return;
     }
     const area = activeSoapModalCtx.area;
+    if (activeSoapModalCtx.targetType === "ot010_tip" || (area && area.tagName === "TEXTAREA")) {
+      items.forEach(item => {
+        if (typeof otAdvAppendLine === "function") otAdvAppendLine(area, item);
+      });
+      if (typeof otAdvEstimate === "function") otAdvEstimate();
+      closeSoapBrowserModal();
+      return;
+    }
     const current = (area.innerText || "").trim();
     const formatted = items.map((item, idx) => `${idx + 1}. ${item}`).join("\n");
     area.textContent = current ? `${current}\n${formatted}` : formatted;
